@@ -1,0 +1,71 @@
+[package]
+name = "laravel-google-ads-conversions"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+authors = ["Tom Michael <tom@theelectricfamily.com>"]
+description = "Drop-in offline conversion tracking for Laravel for Rust: captures GCLIDs, GBRAIDs, and WBRAIDs from ad clicks, buffers conversions in cache, and uploads them to the Google Data Manager & Google Ads APIs."
+repository = "https://github.com/electrictomcat/laravel-google-ads-conversions-rust"
+readme = "README.md"
+keywords = ["laravel", "google-ads", "conversions", "gclid", "tracking"]
+categories = ["web-programming", "api-bindings"]
+
+[package.metadata.docs.rs]
+features = ["database-sqlite", "minijinja"]
+
+include = [
+    "/src/**",
+    "/database/**",
+    "/resources/**",
+    "/docs/**",
+    "/build.rs",
+    "/Cargo.toml",
+    "/README.md",
+    "/LICENSE.md",
+]
+
+[lib]
+name = "laravel_google_ads_conversions"
+
+[features]
+default = []
+minijinja = ["laravel/minijinja", "dep:minijinja"]
+database-sqlite = ["laravel/database-sqlite"]
+database-postgres = ["laravel/database-postgres"]
+database-mysql = ["laravel/database-mysql"]
+
+[dependencies]
+crc32fast = "1"
+hex = "0.4"
+html-escape = "0.2"
+laravel = { package = "laravel-rust", version = "0.1", default-features = false, features = ["database"] }
+minijinja = { version = "2", optional = true }
+percent-encoding = "2"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_urlencoded = "0.7"
+sha2 = "0.11"
+thiserror = "2"
+tokio = { version = "1", features = ["net", "io-util", "time"] }
+tracing = "0.1"
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+laravel = { package = "laravel-rust", version = "0.1", default-features = false, features = ["database-sqlite", "minijinja"] }
+minijinja = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+cloned_instead_of_copied = "warn"
+inefficient_to_string = "warn"
+needless_pass_by_value = "warn"
+redundant_clone = "warn"
+return_self_not_must_use = "warn"
