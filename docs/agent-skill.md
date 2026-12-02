@@ -9,7 +9,7 @@ Use this skill when integrating or maintaining `laravel-google-ads-conversions` 
 3. Exclude attribution cookies from encryption in `.with_middleware`:
    - `middleware.replace(EncryptCookies::except(GoogleAdsConversions::default_cookie_names()));`
    - Append `CaptureGclid` to `middleware.web(...)`.
-4. Schedule `UploadPendingConversions` hourly in `.with_schedule`.
+4. Schedule `UploadPendingConversions` hourly and `ad-conversions:prune` daily in `.with_schedule`.
 5. Run `laravel migrate` to create the `leads` table.
 
 ## Key Rules

@@ -66,6 +66,7 @@ pub fn configure() -> ApplicationBuilder {
         })
         .with_schedule(|schedule, _| {
             schedule.job(UploadPendingConversions).hourly();
+            schedule.command("ad-conversions:prune").daily();
         })
 }
 ```
@@ -187,6 +188,7 @@ laravel ad-conversions:sync
 laravel ad-conversions:upload --dry-run --force
 laravel ad-conversions:diagnose --days=30
 laravel ad-conversions:requeue --status=uploaded --since="2026-06-15" --upload
+laravel ad-conversions:prune
 ```
 
 ### 5. Testing with `GoogleAdsConversions::fake()`

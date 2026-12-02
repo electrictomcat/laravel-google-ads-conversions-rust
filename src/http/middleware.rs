@@ -80,6 +80,10 @@ impl Middleware for CaptureGclid {
         let gbraid = Self::scalar_query(query_str, "gbraid");
         let wbraid = Self::scalar_query(query_str, "wbraid");
 
+        let mut view_gclid = gclid.clone();
+        let mut view_gbraid = gbraid.clone();
+        let mut view_wbraid = wbraid.clone();
+
         let primary_click_id = gclid
             .as_deref()
             .or(gbraid.as_deref())
@@ -149,6 +153,23 @@ impl Middleware for CaptureGclid {
 
             tracker.buffer_lead_data(primary, &tracking_data).await?;
         }
+
+        if view_gclid.is_none() || view_gbraid.is_none() || view_wbraid.is_none() {
+            let (resolved_gclid, resolved_gbraid, resolved_wbraid) =
+                tracker.resolve_all_identifiers(&request).await;
+            view_gclid = view_gclid.or(resolved_gclid);
+            view_gbraid = view_gbraid.or(resolved_gbraid);
+            view_wbraid = view_wbraid.or(resolved_wbraid);
+        }
+
+        laravel::view::share(
+            "google_ads_identifiers",
+            serde_json::json!({
+                "gclid": view_gclid,
+                "gbraid": view_gbraid,
+                "wbraid": view_wbraid,
+            }),
+        );
 
         let mut response = next.run(request).await;
         for cookie in queued_cookies {

@@ -66,6 +66,51 @@ fn minijinja_helpers_register_and_render_safe_html() {
     assert!(rendered.contains("sendNavigationEvent"));
 }
 
+#[cfg(feature = "minijinja")]
+#[tokio::test]
+async fn capture_gclid_auto_shares_identifiers_with_minijinja_views() {
+    let dir = std::env::temp_dir().join(format!("ads-view-test-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("form.html"),
+        "<form>{{ google_ads_gclid() }}{{ google_ads_click_inputs() }}</form>{{ google_ads_navigation_tracking() }}{{ google_ads_script() }}",
+    )
+    .unwrap();
+
+    let views_dir = dir.clone();
+    let app = common::configure()
+        .with_views(move |views, _| {
+            views.namespace("test_ads", views_dir);
+        })
+        .with_routing(|routing, _| {
+            routing.web(|route| {
+                route.get("/view-form", async || laravel::view("test_ads::form", ()));
+            });
+        })
+        .create();
+
+    // Unattributed request: no inputs, no navigation tracking, script still present.
+    let unattributed = app.get("/view-form").await;
+    unattributed.assert_ok();
+    unattributed.assert_dont_see("name=\"gclid\"");
+    unattributed.assert_dont_see("sendNavigationEvent");
+    unattributed.assert_see("window.trackGoogleAdsConversion");
+
+    // Attributed request via query string: auto-shared without manual controller data.
+    let attributed = app.get("/view-form?gclid=auto-view-gclid-99").await;
+    attributed.assert_ok();
+    attributed.assert_see("<input type=\"hidden\" name=\"gclid\" value=\"auto-view-gclid-99\">");
+    attributed.assert_see("sendNavigationEvent");
+
+    // Subsequent request carrying cookie: still auto-shared.
+    let followup = app.get("/view-form").with_cookies_from(&attributed).await;
+    followup.assert_ok();
+    followup.assert_see("<input type=\"hidden\" name=\"gclid\" value=\"auto-view-gclid-99\">");
+    followup.assert_see("sendNavigationEvent");
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[laravel::test(app = common::create)]
 async fn fake_tracker_records_and_asserts_conversions(app: Application) -> laravel::Result<()> {
     let ads = app.swap(GoogleAdsConversions::fake());

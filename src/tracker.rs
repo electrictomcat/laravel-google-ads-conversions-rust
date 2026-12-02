@@ -753,6 +753,49 @@ impl GoogleAdsConversions {
         Ok(())
     }
 
+    /// Resolve `(gclid, gbraid, wbraid)` for the current request using at most one
+    /// visitor-history database query when session/cookie lookups miss.
+    pub async fn resolve_all_identifiers(
+        &self,
+        request: &Request,
+    ) -> (Option<String>, Option<String>, Option<String>) {
+        if let Mode::Fake(fake) = &self.mode {
+            return (fake.gclid(), fake.gbraid(), fake.wbraid());
+        }
+
+        let Mode::Live { config, store, .. } = &self.mode else {
+            return (None, None, None);
+        };
+
+        let live_config = self.live_config(config);
+        let mut gclid = session_or_cookie(
+            request,
+            &live_config.session_keys.gclid,
+            &live_config.cookies.gclid,
+        );
+        let mut gbraid = session_or_cookie(
+            request,
+            &live_config.session_keys.gbraid,
+            &live_config.cookies.gbraid,
+        );
+        let mut wbraid = session_or_cookie(
+            request,
+            &live_config.session_keys.wbraid,
+            &live_config.cookies.wbraid,
+        );
+
+        if (gclid.is_none() || gbraid.is_none() || wbraid.is_none())
+            && let Some(visitor_id) = self.current_visitor_id(request)
+            && let Ok(Some(lead)) = store.find_latest_by_visitor_id(&visitor_id, true).await
+        {
+            gclid = gclid.or(lead.gclid);
+            gbraid = gbraid.or(lead.gbraid);
+            wbraid = wbraid.or(lead.wbraid);
+        }
+
+        (gclid, gbraid, wbraid)
+    }
+
     async fn resolve_identifier(&self, request: &Request, kind: &str) -> Option<String> {
         let Mode::Live { config, store, .. } = &self.mode else {
             return None;
@@ -1005,6 +1048,23 @@ fn identifier_type_for(
     } else {
         ClickIdentifier::GCLID
     }
+}
+
+fn session_or_cookie(request: &Request, session_key: &str, cookie_key: &str) -> Option<String> {
+    if let Ok(session) = request.session()
+        && let Some(val) = session.get::<String>(session_key)
+        && !val.is_empty()
+    {
+        return Some(val);
+    }
+
+    if let Some(val) = request.cookie(cookie_key)
+        && !val.is_empty()
+    {
+        return Some(val);
+    }
+
+    None
 }
 
 fn non_empty_opt(val: Option<String>) -> Option<String> {

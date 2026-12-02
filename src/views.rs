@@ -195,8 +195,8 @@ pub fn navigation_tracking_html(
 ///
 /// For `google_ads_click_inputs`, `google_ads_gclid`, and `google_ads_navigation_tracking`,
 /// templates may pass explicit values (`google_ads_click_inputs(gclid, gbraid, wbraid)`) or
-/// rely on shared view variables (`google_ads_gclid`, `google_ads_gbraid`, `google_ads_wbraid`)
-/// injected by request middleware or handlers.
+/// rely on shared view data (`google_ads_identifiers` auto-shared by `CaptureGclid`, or explicit
+/// `google_ads_gclid`, `google_ads_gbraid`, `google_ads_wbraid` context keys).
 #[cfg(feature = "minijinja")]
 pub fn register_minijinja_helpers(
     environment: &mut minijinja::Environment<'static>,
@@ -213,9 +213,9 @@ pub fn register_minijinja_helpers(
          gclid: Option<String>,
          gbraid: Option<String>,
          wbraid: Option<String>| {
-            let g = gclid.or_else(|| lookup_str(state, "google_ads_gclid"));
-            let gb = gbraid.or_else(|| lookup_str(state, "google_ads_gbraid"));
-            let wb = wbraid.or_else(|| lookup_str(state, "google_ads_wbraid"));
+            let g = gclid.or_else(|| lookup_identifier(state, "gclid"));
+            let gb = gbraid.or_else(|| lookup_identifier(state, "gbraid"));
+            let wb = wbraid.or_else(|| lookup_identifier(state, "wbraid"));
             minijinja::Value::from_safe_string(click_inputs_html(
                 g.as_deref(),
                 gb.as_deref(),
@@ -227,7 +227,7 @@ pub fn register_minijinja_helpers(
     environment.add_function(
         "google_ads_gclid",
         |state: &minijinja::State<'_, '_>, gclid: Option<String>| {
-            let g = gclid.or_else(|| lookup_str(state, "google_ads_gclid"));
+            let g = gclid.or_else(|| lookup_identifier(state, "gclid"));
             minijinja::Value::from_safe_string(gclid_input_html(g.as_deref()))
         },
     );
@@ -237,9 +237,9 @@ pub fn register_minijinja_helpers(
         "google_ads_navigation_tracking",
         move |state: &minijinja::State<'_, '_>, attributed: Option<bool>| {
             let has_attr = attributed.unwrap_or_else(|| {
-                lookup_str(state, "google_ads_gclid").is_some()
-                    || lookup_str(state, "google_ads_gbraid").is_some()
-                    || lookup_str(state, "google_ads_wbraid").is_some()
+                lookup_identifier(state, "gclid").is_some()
+                    || lookup_identifier(state, "gbraid").is_some()
+                    || lookup_identifier(state, "wbraid").is_some()
             });
             minijinja::Value::from_safe_string(navigation_tracking_html(has_attr, &cfg_nav))
         },
@@ -247,15 +247,34 @@ pub fn register_minijinja_helpers(
 }
 
 #[cfg(feature = "minijinja")]
-fn lookup_str(state: &minijinja::State<'_, '_>, key: &str) -> Option<String> {
+fn lookup_identifier(state: &minijinja::State<'_, '_>, field: &str) -> Option<String> {
+    let direct_key = match field {
+        "gclid" => "google_ads_gclid",
+        "gbraid" => "google_ads_gbraid",
+        "wbraid" => "google_ads_wbraid",
+        _ => return None,
+    };
+
+    if let Some(val) = state
+        .lookup(direct_key)
+        .as_ref()
+        .and_then(value_to_nonempty_str)
+    {
+        return Some(val);
+    }
+
     state
-        .lookup(key)
-        .and_then(|v| {
-            if v.is_undefined() || v.is_none() {
-                None
-            } else {
-                v.as_str().map(str::to_owned)
-            }
-        })
-        .filter(|s| !s.is_empty())
+        .lookup("google_ads_identifiers")
+        .and_then(|map| map.get_attr(field).ok())
+        .as_ref()
+        .and_then(value_to_nonempty_str)
+}
+
+#[cfg(feature = "minijinja")]
+fn value_to_nonempty_str(v: &minijinja::Value) -> Option<String> {
+    if v.is_undefined() || v.is_none() {
+        None
+    } else {
+        v.as_str().map(str::to_owned).filter(|s| !s.is_empty())
+    }
 }

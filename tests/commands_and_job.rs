@@ -259,3 +259,76 @@ async fn upload_pending_conversions_job_syncs_and_uploads(app: Application) -> l
 
     Ok(())
 }
+
+fn make_record(event: &str, status: ConversionStatus) -> ConversionRecord {
+    ConversionRecord {
+        event: event.to_owned(),
+        timestamp: Timestamp::from(laravel::now()).as_second(),
+        value: None,
+        currency: "USD".to_owned(),
+        status,
+        gclid: None,
+        gbraid: None,
+        wbraid: None,
+        order_id: None,
+        identifier_only: false,
+        consent: None,
+        user_identifiers: None,
+        retry_count: None,
+        error: None,
+        uploaded_at: None,
+        failed_at: None,
+        rejected_at: None,
+    }
+}
+
+#[laravel::test(app = common::create)]
+async fn prune_command_deletes_expired_leads_and_respects_prune_pending(
+    app: Application,
+) -> laravel::Result<()> {
+    let store = app.resolve::<Arc<dyn LeadStore>>().await;
+
+    let mut uploaded = Lead::new();
+    uploaded.gclid = Some("gclid-prune-uploaded".to_owned());
+    uploaded.conversions = Some(vec![make_record("Quote", ConversionStatus::Uploaded)]);
+    store.save(&mut uploaded).await?;
+
+    let mut pending = Lead::new();
+    pending.gclid = Some("gclid-prune-pending".to_owned());
+    pending.conversions = Some(vec![make_record("Quote", ConversionStatus::Pending)]);
+    store.save(&mut pending).await?;
+
+    app.travel(95.days());
+
+    app.command("ad-conversions:prune")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("Pruned 1 expired lead(s).");
+
+    assert!(
+        store
+            .find_by_click_id("gclid-prune-uploaded")
+            .await?
+            .is_none()
+    );
+    assert!(
+        store
+            .find_by_click_id("gclid-prune-pending")
+            .await?
+            .is_some()
+    );
+
+    app.command("ad-conversions:prune --prune-pending")
+        .await
+        .assert_successful()
+        .assert_error_output_contains("Pruned 1 expired lead(s).");
+
+    assert!(
+        store
+            .find_by_click_id("gclid-prune-pending")
+            .await?
+            .is_none()
+    );
+
+    Ok(())
+}
